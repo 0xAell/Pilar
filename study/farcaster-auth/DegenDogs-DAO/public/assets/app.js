@@ -16,6 +16,9 @@ const POST_TITLE_MAX = 120;
 const POST_BODY_MAX = 1200;
 const THREAD_BODY_MAX = 800;
 const THREADS_LIMIT = 8;
+const USERNAME_MAX = 64;
+const DISPLAY_NAME_MAX = 128;
+const PFP_URL_MAX = 512;
 const MAX_SAFE_POWER = BigInt(Number.MAX_SAFE_INTEGER);
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const urlParams = new URLSearchParams(window.location.search);
@@ -699,14 +702,14 @@ function optionalProfileFields(profile) {
     const data = {};
     const username = (profile?.username || "").trim();
     if (username) {
-        data.username = username;
+        data.username = username.slice(0, USERNAME_MAX);
     }
     const displayName = (profile?.displayName || "").trim();
     if (displayName) {
-        data.displayName = displayName;
+        data.displayName = displayName.slice(0, DISPLAY_NAME_MAX);
     }
     const pfpUrl = sanitizePfpUrl(profile?.pfpUrl ?? "");
-    if (pfpUrl) {
+    if (pfpUrl && pfpUrl.length <= PFP_URL_MAX) {
         data.pfpUrl = pfpUrl;
     }
     return data;

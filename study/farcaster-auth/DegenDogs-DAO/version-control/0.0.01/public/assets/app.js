@@ -12,12 +12,15 @@ const BASE_RPC_URL = BASE_CHAIN_PARAMS.rpcUrls[0] || "";
 const urlParams = new URLSearchParams(window.location.search);
 const debugEnabled = urlParams.has("debug") || window.localStorage.getItem("debug") === "1";
 const appVersion = (document.body.dataset.appVersion || "").trim() || "unknown";
-const apiOriginOverride = (urlParams.get("apiOrigin") || "").trim();
+const requestedApiOriginOverride = (urlParams.get("apiOrigin") || "").trim();
+const apiOriginOverride = requestedApiOriginOverride && debugEnabled && isLocalDevHost()
+    ? resolveLocalApiBase(requestedApiOriginOverride)
+    : "";
 const htmlApiOrigin = (document.body.dataset.apiOrigin || "").trim();
 const apiOrigin = (apiOriginOverride || htmlApiOrigin).trim();
 const defaultApiBase = resolveApiBase("https://degendogs-dao.ael-dev3.deno.net");
-const isFirebaseHost = window.location.origin.includes("web.app") ||
-    window.location.origin.includes("firebaseapp.com");
+const appHostname = window.location.hostname;
+const isFirebaseHost = appHostname.endsWith(".web.app") || appHostname.endsWith(".firebaseapp.com");
 const apiBase = resolveApiBase(apiOrigin || (isFirebaseHost ? defaultApiBase : window.location.origin));
 const apiVerifyUrl = `${apiBase}/api/verify`;
 const fallbackVerifyUrl = `${defaultApiBase}/api/verify`;
@@ -67,6 +70,12 @@ function setBusy(button, isBusy) {
 function setButtonLabel(button, text) {
     button.textContent = text;
 }
+function isLocalDevHost(hostname = window.location.hostname) {
+    return (hostname === "localhost" ||
+        hostname === "127.0.0.1" ||
+        hostname === "[::1]" ||
+        hostname.endsWith(".localhost"));
+}
 function resolveApiBase(raw) {
     let base = raw.trim();
     if (!base) {
@@ -76,6 +85,20 @@ function resolveApiBase(raw) {
         base = base.replace(/\/api\/verify\/?$/, "");
     }
     return base.replace(/\/+$/, "");
+}
+function resolveLocalApiBase(raw) {
+    try {
+        const url = new URL(raw);
+        if ((url.protocol === "http:" || url.protocol === "https:") &&
+            isLocalDevHost(url.hostname) &&
+            !url.username && !url.password && !url.search && !url.hash) {
+            return resolveApiBase(url.href);
+        }
+    }
+    catch {
+        return "";
+    }
+    return "";
 }
 function setDebugValue(el, text) {
     if (el) {

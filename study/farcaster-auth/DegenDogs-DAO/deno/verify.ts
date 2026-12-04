@@ -171,10 +171,7 @@ Deno.serve(async (req) => {
     }
 
     const hostDomain = hostFromHeaders(req.headers);
-    const candidateDomains = appDomains.length
-      ? appDomains
-      : [originDomain, hostDomain].filter(Boolean);
-    const uniqueDomains = Array.from(new Set(candidateDomains));
+    const uniqueDomains = Array.from(new Set(appDomains));
     if (!uniqueDomains.length) {
       return new Response(
         JSON.stringify({
