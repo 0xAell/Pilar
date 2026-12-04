@@ -9,6 +9,21 @@ service cloud.firestore {
       return value is int || value is float;
     }
 
+    function hasValidProfileFields(data) {
+      return (!("username" in data) || (
+          data.username is string &&
+          data.username.size() <= 64
+        )) &&
+        (!("displayName" in data) || (
+          data.displayName is string &&
+          data.displayName.size() <= 128
+        )) &&
+        (!("pfpUrl" in data) || (
+          data.pfpUrl is string &&
+          data.pfpUrl.size() <= 512
+        ));
+    }
+
     function isValidPost(data) {
       return data.keys().hasOnly([
         "title",
@@ -30,53 +45,78 @@ service cloud.firestore {
       data.body.size() > 0 &&
       data.body.size() <= 1200 &&
       data.fid is int &&
-      isNumber(data.approvePower) &&
-      data.approvePower >= 0 &&
-      isNumber(data.denyPower) &&
-      data.denyPower >= 0 &&
-      isNumber(data.threadCount) &&
-      data.threadCount >= 0 &&
+      data.approvePower == 0 &&
+      data.denyPower == 0 &&
+      data.threadCount == 0 &&
       data.uid == request.auth.uid &&
-      data.createdAt is timestamp &&
-      (!("username" in data) || data.username is string) &&
-      (!("displayName" in data) || data.displayName is string) &&
-      (!("pfpUrl" in data) || data.pfpUrl is string);
+      data.createdAt == request.time &&
+      hasValidProfileFields(data);
     }
 
-    function baseApprovePower() {
-      return isNumber(resource.data.approvePower) ? resource.data.approvePower : 0;
+    function counterValue(data, field) {
+      let value = data.get(field, 0);
+      return isNumber(value) ? value : 0;
     }
 
-    function baseDenyPower() {
-      return isNumber(resource.data.denyPower) ? resource.data.denyPower : 0;
+    function userVotePath(postId) {
+      return /databases/$(database)/documents/posts/$(postId)/votes/$(request.auth.uid);
     }
 
-    function baseThreadCount() {
-      return isNumber(resource.data.threadCount) ? resource.data.threadCount : 0;
+    function hasFreshUserVote(postId, direction, power) {
+      return existsAfter(userVotePath(postId)) &&
+        getAfter(userVotePath(postId)).data.keys().hasOnly([
+          "fid",
+          "uid",
+          "direction",
+          "power",
+          "createdAt"
+        ]) &&
+        getAfter(userVotePath(postId)).data.uid == request.auth.uid &&
+        getAfter(userVotePath(postId)).data.fid is int &&
+        getAfter(userVotePath(postId)).data.direction == direction &&
+        getAfter(userVotePath(postId)).data.power == power &&
+        getAfter(userVotePath(postId)).data.createdAt == request.time;
     }
 
-    function isApproveIncrement() {
-      return (request.writeFields.hasOnly(["approvePower"]) ||
-        request.resource.data.diff(resource.data).changedKeys()
-          .hasOnly(["approvePower"])) &&
+    function isApproveIncrement(postId) {
+      let previous = counterValue(resource.data, "approvePower");
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["approvePower"]) &&
         isNumber(request.resource.data.approvePower) &&
-        request.resource.data.approvePower > baseApprovePower();
+        request.resource.data.approvePower > previous &&
+        hasFreshUserVote(
+          postId,
+          "approve",
+          request.resource.data.approvePower - previous
+        );
     }
 
-    function isDenyIncrement() {
-      return (request.writeFields.hasOnly(["denyPower"]) ||
-        request.resource.data.diff(resource.data).changedKeys()
-          .hasOnly(["denyPower"])) &&
+    function isDenyIncrement(postId) {
+      let previous = counterValue(resource.data, "denyPower");
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["denyPower"]) &&
         isNumber(request.resource.data.denyPower) &&
-        request.resource.data.denyPower > baseDenyPower();
+        request.resource.data.denyPower > previous &&
+        hasFreshUserVote(
+          postId,
+          "deny",
+          request.resource.data.denyPower - previous
+        );
     }
 
     function isThreadIncrement() {
-      return (request.writeFields.hasOnly(["threadCount"]) ||
-        request.resource.data.diff(resource.data).changedKeys()
-          .hasOnly(["threadCount"])) &&
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(["threadCount"]) &&
         isNumber(request.resource.data.threadCount) &&
-        request.resource.data.threadCount > baseThreadCount();
+        request.resource.data.threadCount == counterValue(resource.data, "threadCount") + 1;
+    }
+
+    function hasMatchingVoteIncrement(postId, vote) {
+      let postPath = /databases/$(database)/documents/posts/$(postId);
+      let field = vote.direction == "approve" ? "approvePower" : "denyPower";
+      let previous = counterValue(get(postPath).data, field);
+      let next = getAfter(postPath).data[field];
+      return isNumber(next) && next - previous == vote.power;
     }
 
     function isValidThread(data) {
@@ -94,18 +134,16 @@ service cloud.firestore {
       data.body.size() <= 800 &&
       data.fid is int &&
       data.uid == request.auth.uid &&
-      data.createdAt is timestamp &&
-      (!("username" in data) || data.username is string) &&
-      (!("displayName" in data) || data.displayName is string) &&
-      (!("pfpUrl" in data) || data.pfpUrl is string);
+      data.createdAt == request.time &&
+      hasValidProfileFields(data);
     }
 
     match /posts/{postId} {
       allow read: if true;
-      allow create: if isSignedIn() && isValidPost(request.resource.data);      
+      allow create: if isSignedIn() && isValidPost(request.resource.data);
       allow update: if isSignedIn() && (
-        isApproveIncrement() ||
-        isDenyIncrement() ||
+        isApproveIncrement(postId) ||
+        isDenyIncrement(postId) ||
         isThreadIncrement()
       );
       allow delete: if false;
@@ -118,16 +156,18 @@ service cloud.firestore {
             "uid",
             "direction",
             "power",
-            "weekKey",
             "createdAt"
           ]) &&
+          voteId == request.auth.uid &&
           request.resource.data.uid == request.auth.uid &&
           request.resource.data.fid is int &&
           request.resource.data.direction in ["approve", "deny"] &&
-          isNumber(request.resource.data.power) &&
+          request.resource.data.power is int &&
           request.resource.data.power > 0 &&
-          request.resource.data.weekKey is string &&
-          request.resource.data.createdAt is timestamp;
+          // Match the browser client's maximum safe integer.
+          request.resource.data.power <= 9007199254740991 &&
+          request.resource.data.createdAt == request.time &&
+          hasMatchingVoteIncrement(postId, request.resource.data);
         allow update, delete: if false;
       }
 
