@@ -1,3 +1,5 @@
+import { fromSnapshot, sample, grassLean, patch } from "./field.js";
+
 const minTileSize = 6;
 const tilesAcross = 50;
 const colors = {
@@ -37,6 +39,8 @@ export function createGame({ ctx, net }) {
     spaces: []
   };
   const canvas = ctx.canvas;
+  const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let track = null;
   const pointer = {
     x: 0,
     y: 0,
@@ -108,7 +112,8 @@ export function createGame({ ctx, net }) {
     }
     const target = event.target;
     const tagName = target && target.tagName;
-    if (tagName === "INPUT" || tagName === "TEXTAREA") {
+    if (tagName === "INPUT" || tagName === "TEXTAREA" ||
+        (tagName === "BUTTON" && event.code === "Space")) {
       return;
     }
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
@@ -127,6 +132,7 @@ export function createGame({ ctx, net }) {
 
   function setState(snapshot) {
     state.player = snapshot.player;
+    track = state.player ? fromSnapshot(track, state.player, performance.now()) : null;
     state.spaces = snapshot.spaces || [];
   }
 
@@ -152,7 +158,7 @@ export function createGame({ ctx, net }) {
     updatePointerState();
     const { player } = state;
     const tileSize = getTileSize(canvas);
-    const time = now * 0.001;
+    const time = motion.matches ? 0 : now * 0.001;
     ctx.fillStyle = colors.ground;
     ctx.fillRect(0, 0, ctx.canvas.width, ctx.canvas.height);
 
@@ -160,13 +166,20 @@ export function createGame({ ctx, net }) {
       return;
     }
 
+    const foot = sample(track, now, motion.matches);
+    const camera = {
+      x: foot.x * 0.7 + player.x * 0.3,
+      y: foot.y * 0.7 + player.y * 0.3
+    };
+    drawField(foot, camera, tileSize, time);
     for (const space of state.spaces) {
-      drawSpace(space, player, tileSize, time);
+      drawSpace(space, camera, tileSize, time);
     }
 
-    drawBuildReticle(tileSize, time);
+    const goal = toScreen(player.x, player.y, camera, tileSize);
+    drawBuildReticle(goal, tileSize, time, foot.wave);
 
-    const playerPos = toScreen(player.x, player.y, player, tileSize);
+    const playerPos = toScreen(foot.x, foot.y - foot.lift, camera, tileSize);
     const radius = tileSize * 0.55;
     ctx.fillStyle = colors.player;
     ctx.beginPath();
@@ -180,6 +193,35 @@ export function createGame({ ctx, net }) {
     ctx.fill();
     ctx.lineWidth = Math.max(1, tileSize * 0.18);
     ctx.strokeStyle = colors.ground;
+    ctx.stroke();
+  }
+
+  function drawField(foot, camera, tileSize, seconds) {
+    const rx = Math.ceil(canvas.width / (8 * tileSize)) + 1;
+    const ry = Math.ceil(canvas.height / (8 * tileSize)) + 1;
+    const col = Math.floor(camera.x / 4), row = Math.floor(camera.y / 4);
+    ctx.strokeStyle = "#929898";
+    ctx.fillStyle = "#d9dcdc";
+    ctx.lineWidth = Math.max(1, tileSize * 0.085);
+    ctx.beginPath();
+    // Relative loop counters keep work bounded even on a malformed far-away snapshot.
+    for (let i = -rx; i <= rx; i += 1) {
+      for (let j = -ry; j <= ry; j += 1) {
+        const { x, y, kind } = patch(col + i, row + j);
+        const pos = toScreen(x, y, camera, tileSize);
+        const a = pos.x + tileSize / 2, b = pos.y + tileSize / 2;
+        if (kind > 2) {
+          if (kind === 3 || kind === 4) ctx.fillRect(a, b, Math.max(1, tileSize * 0.2), 1);
+          continue;
+        }
+        const lean = grassLean(x, y, foot.x, foot.y, seconds, motion.matches);
+        for (let k = -1; k <= 1; k += 1) {
+          const length = tileSize * (0.51 + kind * 0.08 - 0.19 * Math.abs(k));
+          ctx.moveTo(a + k * 0.14 * tileSize, b);
+          ctx.lineTo(a + k * 0.34 * tileSize + length * lean, b - length);
+        }
+      }
+    }
     ctx.stroke();
   }
 
@@ -197,12 +239,16 @@ export function createGame({ ctx, net }) {
       ctx.fillRect(pos.x, pos.y, tileSize, tileSize);
     }
 
-    drawObelisk(space, player, tileSize, time);
+    const margin = tileSize * 12;
+    if (homePos.x >= -margin && homePos.x <= canvas.width + margin &&
+        homePos.y >= -margin && homePos.y <= canvas.height + margin) {
+      drawObelisk(space, player, tileSize, time);
+    }
   }
 
   function toScreen(worldX, worldY, player, tileSize) {
-    const offsetX = Math.floor(ctx.canvas.width / 2);
-    const offsetY = Math.floor(ctx.canvas.height / 2);
+    const offsetX = (ctx.canvas.width - tileSize) / 2;
+    const offsetY = (ctx.canvas.height - tileSize) / 2;
     return {
       x: Math.round((worldX - player.x) * tileSize + offsetX),
       y: Math.round((worldY - player.y) * tileSize + offsetY)
@@ -272,13 +318,20 @@ export function createGame({ ctx, net }) {
     const baseY = base.y + tileSize * 0.5;
     const seed = hashString(space.fid || "obelisk");
     const phase = (seed % 360) * (Math.PI / 180);
-    const hover = getHoverInfluence(baseX, baseY, tileSize);
+    const hover = motion.matches ? {strength:0,angle:0} : getHoverInfluence(baseX, baseY, tileSize);
     const wobble = hover.strength * Math.sin(time * 1.1 + phase) * 0.45;
     const rotation =
       phase + hover.angle * 0.55 * hover.strength + wobble;
     const bob = Math.sin(time * 1.6 + phase) * 0.18 * hover.strength;
     const sin = Math.sin(rotation);
     const cos = Math.cos(rotation);
+    ctx.save();
+    ctx.fillStyle = "#101313";
+    ctx.globalAlpha = 0.1;
+    ctx.beginPath();
+    ctx.ellipse(baseX, baseY + 0.3 * tileSize, tileSize * 2, tileSize * 0.78, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     const dotRadius = Math.max(0.8, tileSize * 0.12);
     const dots = [];
 
@@ -305,8 +358,9 @@ export function createGame({ ctx, net }) {
       }
       const scale = cameraDistance / depth;
       const screenX = camX * scale * tileSize;
-      const screenY = camY * scale * tileSize;
-      const flow = getPointerFlow(
+      // The model's positive Y points up. Canvas Y grows down the screen.
+      const screenY = -camY * scale * tileSize;
+      const flow = motion.matches ? { x:0, y:0, strength:0 } : getPointerFlow(
         baseX + screenX,
         baseY + screenY,
         tileSize,
@@ -363,9 +417,9 @@ export function createGame({ ctx, net }) {
     ctx.globalAlpha = 1;
   }
 
-  function drawBuildReticle(tileSize, time) {
-    const centerX = Math.floor(ctx.canvas.width / 2);
-    const centerY = Math.floor(ctx.canvas.height / 2);
+  function drawBuildReticle(goal, tileSize, time, wave) {
+    const centerX = goal.x + tileSize / 2;
+    const centerY = goal.y + tileSize / 2;
     const pulse = 0.08 * Math.sin(time * 2);
     const radius = tileSize * (0.9 + pulse);
     ctx.save();
@@ -375,6 +429,12 @@ export function createGame({ ctx, net }) {
     ctx.beginPath();
     ctx.arc(centerX, centerY, radius, 0, Math.PI * 2);
     ctx.stroke();
+    if (wave > 0) {
+      ctx.globalAlpha = 0.44 * (1 - wave) * (1 - wave);
+      ctx.beginPath();
+      ctx.arc(centerX, centerY, radius + tileSize * 2.6 * wave, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 

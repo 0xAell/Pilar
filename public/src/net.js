@@ -42,6 +42,10 @@ export function createNet() {
       return;
     }
     clearTimeout(openTimer);
+    if (window.location.protocol === "file:") {
+      enableOffline();
+      return;
+    }
     setStatus("Connecting");
     ws = new WebSocket(getWsUrl());
     let opened = false;
@@ -175,13 +179,13 @@ export function createNet() {
       return;
     }
     if (offline) {
-      withWorld((world) => {
+      const placed = withWorld((world) => {
         const player = getOrCreatePlayer(world, fid);
         const space = getOrCreateSpace(world, fid);
-        placeTile(space, player.x, player.y, "home");
+        return placeTile(space, player.x, player.y, "home");
       });
       emitState(fid);
-      listeners.notify([{ text: "Tile placed" }]);
+      listeners.notify([{ text: placed ? "Tile placed" : "Already occupied" }]);
       return;
     }
     send("build", {});
@@ -341,6 +345,7 @@ function placeTile(space, x, y, type) {
   if (!exists) {
     space.tiles.push({ x, y, type });
   }
+  return !exists;
 }
 
 function listNearbySpaces(world, player, radius) {

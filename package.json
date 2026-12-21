@@ -4,6 +4,8 @@
   "type": "module",
   "scripts": {
     "replay:jillclimb": "node tools/jillclimb/replay.mjs",
+    "test": "node --test",
+    "test:jillclimb": "node tools/jillclimb/replay.mjs && node tools/jillclimb/walk.mjs",
     "dev": "node apps/server/src/index.js"
   },
   "dependencies": {

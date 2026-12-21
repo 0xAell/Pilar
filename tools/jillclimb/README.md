@@ -4,6 +4,12 @@ Move one visitor through eleven offsets around three in-memory plots. Check the 
 
 The server module runs without a WebSocket, database or external message. A fixed guest clock makes notification timestamps irrelevant. The report counts attempts to build outside the visible home area or on an existing tile.
 
+## On the way home
+
+The client keeps the camera between the confirmed destination and the current foot position. Duplicate snapshots preserve the step. Large corrections and changes of player snap into place. The landing ring, drift and field response switch off with reduced motion. No update loop writes to the server.
+
+`npm run test:jillclimb` runs both the server replay and `walk.mjs`. The second check executes the real browser module at seven starting offsets, including outside the visible square. It forks each route into regular and reduced motion. At each step it compares the remaining distance, position, lift and nearby grass against Node, rounded to four decimals. Both modes must return to the obelisk. Canvas rasterisation and network delivery are separate browser checks.
+
 ## Run the check
 
 Use Node 24 from the repository root.
