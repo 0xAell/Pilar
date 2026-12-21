@@ -4,6 +4,7 @@ export function createHud(root) {
       <div class="hud-status-row">
         <div id="status" class="hud-pill">Connecting...</div>
         <div id="mail" class="hud-pill hud-pill-muted is-hidden" aria-hidden="true"></div>
+        <button type="button" class="hud-pill" id="home-step" disabled>Home</button>
       </div>
       <div id="notices" class="hud-notices" aria-live="polite"></div>
     </div>
@@ -19,6 +20,7 @@ export function createHud(root) {
   const mailEl = root.querySelector("#mail");
   const hintEl = root.querySelector("#hint");
 
+  const home = root.querySelector("#home-step");
   const handlers = {
     build: () => {}
   };
@@ -70,7 +72,17 @@ export function createHud(root) {
     handlers.build = fn;
   }
 
+  function setHome(step) {
+    home.disabled = !step?.distance;
+    const mark = !step?.distance ? "" : step.dx > 0 ? "→" : step.dx < 0 ? "←" : step.dy > 0 ? "↓" : "↑";
+    home.textContent = step?.distance ? mark + " Home · " + step.distance : step ? "At home" : "Home";
+    home.title = step?.distance ? "Take one step home" : "Home";
+    home.setAttribute("aria-label", step?.distance ? "Step toward home, " + step.distance + " remaining" : home.textContent);
+  }
+
   return {
+    setHome,
+    onHome(fn) { home.addEventListener("click", fn); },
     setStatus,
     setHint,
     setMailCount,

@@ -1,5 +1,6 @@
 import { createGame } from "./game.js";
 import { createNet } from "./net.js";
+import { homeStep } from "./field.js";
 import { createHud } from "./ui.js";
 
 const app = document.getElementById("app");
@@ -57,8 +58,14 @@ function boot(ctx, hudRoot) {
 
   updateStatus();
 
+  let route = null;
+  hud.onHome(() => {
+    if (route?.distance) net.sendMove(route.dx, route.dy);
+  });
   net.onState((snapshot) => {
     game.setState(snapshot);
+    route = snapshot.player?.home ? homeStep(snapshot.player) : null;
+    hud.setHome(route);
   });
 
   net.onStatus((label) => {
