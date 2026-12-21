@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "replay:jillclimb": "node tools/jillclimb/replay.mjs",
     "dev": "node apps/server/src/index.js"
   },
   "dependencies": {

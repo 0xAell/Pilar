@@ -22,3 +22,5 @@ Notes
 - State is in memory and resets on restart.
 - FID is read from the query string (placeholder for auth).
 - Static hosting falls back to an offline demo if WebSocket is unavailable.
+
+[Jillclimb replay · Plot placement and nearby neighbours](tools/jillclimb/README.md)
